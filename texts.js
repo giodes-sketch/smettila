@@ -99,10 +99,10 @@ window.TEXTS = {
 };
 
 window.MOTIVATION = [
-  'Quei {n} giorni non te li cancella nessuno: li hai fatti, quindi li sai fare. Una sizza è un inciampo, non una caduta. Rialzati prima che {altro} finisca di ridere.',
+  'Quei {n} giorni non te li cancella nessuno: li hai fatti, quindi li sai fare. Una sizza è un inciampo, non una caduta. Rialzati prima che gli altri finiscano di ridere.',
   'Hai confessato, e già questo ti mette sopra la media dei fumatori. Domani è giorno 1: il giorno più facile da battere.',
   'I recettori hanno vinto una battaglia, non la guerra. Tu hai il vantaggio: sai già com’è andata e cosa ti ha fregato.',
-  'Ricaduta non vuol dire fallimento. Vuol dire che stai pagando la lezione: {altro} ringrazia per il contributo.',
+  'Ricaduta non vuol dire fallimento. Vuol dire che stai pagando la lezione: la cena ringrazia per il contributo.',
   'Chi smette ci prova in media più volte prima di farcela. Questa conta come allenamento. Costoso, ma allenamento.',
 ];
 window.ZERO_LINE = [

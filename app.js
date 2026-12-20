@@ -22,6 +22,7 @@ const dayNum = (s) => Number(s.slice(8, 10));
 const monthName = (m) => MONTHS[Number(m.slice(5, 7)) - 1];
 const fmtLong = (s) => `${cap(dow(s))} ${dayNum(s)} ${monthName(s)}`;
 const fmtShort = (s) => `${dayNum(s)} ${monthName(s)}`;
+const ilD = (s) => ([1, 8, 11].includes(dayNum(s)) ? 'l’' : 'il ') + fmtShort(s);
 const fmtMonth = (m) => `${cap(monthName(m))} ${m.slice(0, 4)}`;
 const euro = (n) => `${n} €`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -117,8 +118,27 @@ function setData(d) {
 
 /* ---------- logica di gioco ---------- */
 function player(id) { return S.data.players.find((p) => p.id === id); }
-function otherId(id = S.me) { return id === 'gio' ? 'alex' : 'gio'; }
-function nameOf(id) { return player(id)?.name ?? (id === 'gio' ? 'Gio' : 'Alex'); }
+const IDS = ['gio', 'alex', 'alessandro'];
+const NAMES = { gio: 'Gio', alex: 'Alex', alessandro: 'Alessandro' };
+const SHORT = { gio: 'Gio', alex: 'Alex', alessandro: 'Ale' };
+const AV = { gio: '', alex: 'alt', alessandro: 'alt2' };
+function others(id = S.me) { return IDS.filter((x) => x !== id); }
+// un "altro" a caso, fisso per tutta la giornata
+function otherId(id = S.me) { const o = others(id); const t = S.data ? dayNum(S.data.today) : 0; return o[t % o.length]; }
+function nameOf(id) { return player(id)?.name ?? NAMES[id]; }
+function othersNames(id = S.me) { return others(id).map(nameOf).join(' e '); }
+function period() { const st = S.data.settings || {}; return { start: st.start || '2027-01-11', end: st.end || '2027-04-10' }; }
+function potStats(id) {
+  const { start, end } = period();
+  let clean = 0, relapses = 0, c = 0, j = 0;
+  for (const x of S.data.days) {
+    if (x.p !== id || x.d < start || x.d > end) continue;
+    if (!x.c && !x.j) clean++; else relapses++;
+    c += x.c; j += x.j;
+  }
+  return { clean, relapses, c, j, cost: c * PRICE_CIG + j * PRICE_JOINT };
+}
+function potTotal() { return IDS.reduce((s, id) => s + potStats(id).cost, 0); }
 function dmap(id, override) {
   const m = {};
   for (const x of S.data.days) if (x.p === id) m[x.d] = { c: x.c, j: x.j };
@@ -163,17 +183,6 @@ function monthStats(id, month) {
   }
   return { clean, relapses, c, j, cost: c * PRICE_CIG + j * PRICE_JOINT };
 }
-function net(month) {
-  // positivo = io devo all'altro
-  return monthStats(S.me, month).cost - monthStats(otherId(), month).cost;
-}
-function netLabel(month, pov = S.me) {
-  const n = monthStats(pov, month).cost - monthStats(otherId(pov), month).cost;
-  const o = nameOf(otherId(pov));
-  if (n > 0) return { text: `Devi ${euro(n)} a ${o}`, cls: 'owe', n };
-  if (n < 0) return { text: `${o} ti deve ${euro(-n)}`, cls: '', n };
-  return { text: 'Siete pari', cls: 'even', n };
-}
 function phaseIndex(n) { return Math.max(0, window.PHASES.findIndex((p) => n <= p.max)); }
 const fill = (t) => t.replaceAll('{altro}', nameOf(otherId()));
 
@@ -191,7 +200,7 @@ function render() {
 }
 function nav(active) {
   const b = (v, p, label) => `<button type="button" data-go="${v}" class="${active === v ? 'on' : ''}">${svg(p, active === v ? '#0E7C6B' : '#55655F', 22, 1.8)}<span>${label}</span></button>`;
-  return `<nav class="tabs">${b('home', P_HOME, 'Home')}${b('calendar', P_CAL, 'Calendario')}${b('conti', P_EUR, 'Conti')}</nav>`;
+  return `<nav class="tabs">${b('home', P_HOME, 'Home')}${b('calendar', P_CAL, 'Calendario')}${b('conti', P_EUR, 'Montepremi')}</nav>`;
 }
 function bind() {
   $app.querySelectorAll('[data-go]').forEach((el) => el.addEventListener('click', () => go(el.dataset.go)));
@@ -209,7 +218,7 @@ async function act(fn, btn) {
 /* ---------- anello habit tracker ---------- */
 function ring(month) {
   const N = daysInMonth(month), cx = 180, cy = 180, seg = 360 / N, gap = 1.4;
-  const rings = [{ id: 'gio', r0: 124, r1: 152, s: 0.5 }, { id: 'alex', r0: 92, r1: 120, s: 0.42 }];
+  const rings = [{ id: 'gio', r0: 129, r1: 152, s: 0.44 }, { id: 'alex', r0: 103, r1: 126, s: 0.42 }, { id: 'alessandro', r0: 77, r1: 100, s: 0.38 }];
   const pt = (r, a) => { const t = (a * Math.PI) / 180; return [cx + r * Math.cos(t), cy + r * Math.sin(t)]; };
   const arc = (r0, r1, a0, a1, fillc, extra = '') => {
     const [x1, y1] = pt(r1, a0), [x2, y2] = pt(r1, a1), [x3, y3] = pt(r0, a1), [x4, y4] = pt(r0, a0);
@@ -245,12 +254,13 @@ function ring(month) {
     const isToday = day === S.data.today;
     out += `<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="${isToday ? 700 : 500}" fill="${isToday ? '#15211E' : '#55655F'}" font-family="Inter, sans-serif">${i + 1}</text>`;
   }
-  out += `<text x="172" y="${180 - 138 + 4}" text-anchor="end" font-size="12" font-weight="700" fill="#15211E" font-family="Inter, sans-serif">${esc(nameOf('gio'))}</text>`;
-  out += `<text x="172" y="${180 - 106 + 4}" text-anchor="end" font-size="12" font-weight="700" fill="#15211E" font-family="Inter, sans-serif">${esc(nameOf('alex'))}</text>`;
-  out += `<text x="180" y="166" text-anchor="middle" font-size="12" font-weight="600" fill="#55655F" font-family="Inter, sans-serif">${monthName(month).toUpperCase()}</text>`;
-  out += `<text x="180" y="196" text-anchor="middle" font-size="30" font-weight="700" fill="#15211E" font-family="Space Grotesk, sans-serif">${counts.gio} vs ${counts.alex}</text>`;
-  out += `<text x="180" y="216" text-anchor="middle" font-size="12" fill="#55655F" font-family="Inter, sans-serif">giorni puliti</text>`;
-  const label = `${fmtMonth(month)}: ${nameOf('gio')} ${counts.gio} giorni puliti, ${nameOf('alex')} ${counts.alex}`;
+  out += `<text x="172" y="43.5" text-anchor="end" font-size="12" font-weight="700" fill="#15211E" font-family="Inter, sans-serif">Gio</text>`;
+  out += `<text x="172" y="69.5" text-anchor="end" font-size="12" font-weight="700" fill="#15211E" font-family="Inter, sans-serif">Alex</text>`;
+  out += `<text x="172" y="95.5" text-anchor="end" font-size="12" font-weight="700" fill="#15211E" font-family="Inter, sans-serif">Ale</text>`;
+  out += `<text x="180" y="164" text-anchor="middle" font-size="12" font-weight="600" fill="#55655F" font-family="Inter, sans-serif">${monthName(month).toUpperCase()}</text>`;
+  out += `<text x="180" y="196" text-anchor="middle" font-size="22" font-weight="700" fill="#15211E" font-family="Space Grotesk, sans-serif">${counts.gio} · ${counts.alex} · ${counts.alessandro}</text>`;
+  out += `<text x="180" y="214" text-anchor="middle" font-size="11" fill="#55655F" font-family="Inter, sans-serif">giorni puliti</text>`;
+  const label = `${fmtMonth(month)}, giorni puliti: Gio ${counts.gio}, Alex ${counts.alex}, Alessandro ${counts.alessandro}. Anello esterno Gio, centrale Alex, interno Alessandro.`;
   return `<svg viewBox="0 0 360 360" role="img" aria-label="${esc(label)}">${out}</svg>`;
 }
 const legend = () => `<div class="legend">
@@ -280,31 +290,31 @@ const VIEWS = {
       <div class="center" style="display:flex;flex-direction:column;gap:8px;margin-top:24px">
         <span class="avatar" style="width:72px;height:72px">${iLung('#fff', 40, 1.8)}</span>
         <h1 style="font-size:44px">Smettila.</h1>
-        <p class="muted">Due amici, zero sizze, un conto aperto. Chi fuma paga, chi resiste incassa.</p>
+        <p class="muted">Tre amici, zero sizze, un montepremi. Chi fuma paga, tutti mangiano.</p>
       </div>
       <span class="eyebrow" style="margin-top:12px">Chi sei?</span>
-      <div class="who">${st.map((x) => `<button type="button" data-sel="${x.id}" class="${sel === x.id ? 'sel' : ''}"><span class="avatar ${x.id === 'alex' ? 'alt' : ''}">${esc(x.name[0])}</span>${esc(x.name)}<span class="xs muted" style="font-weight:500">${x.claimed ? 'entra col PIN' : 'primo accesso'}</span></button>`).join('')}</div>
+      <div class="who">${st.map((x) => `<button type="button" data-sel="${x.id}" class="${sel === x.id ? 'sel' : ''}"><span class="avatar ${AV[x.id]}">${x.id === 'alessandro' ? 'Al' : esc(x.name[0])}</span>${esc(x.name)}<span class="xs muted" style="font-weight:500">${x.claimed ? 'entra col PIN' : 'primo accesso'}</span></button>`).join('')}</div>
       ${p && p.claimed ? `
         <div class="field"><label for="pin">PIN a 4 cifre</label>
         <input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password"></div>
         <div class="err" id="err"></div>
         <button type="button" class="btn" id="enter">Entra</button>
         <button type="button" class="btn ghost" data-go="forgot">Ho dimenticato il PIN</button>` : ''}
-      <p class="xs muted center" style="margin-top:auto;text-align:center">Il PIN serve a non far dichiarare l’altro al posto tuo. Non che lo farebbe. Forse.</p>
+      <p class="xs muted center" style="margin-top:auto;text-align:center">Il PIN serve a non far dichiarare gli altri al posto tuo. Non che lo farebbero. Forse.</p>
     </div>`;
   },
 
   first: () => {
-    const id = S.params.sel, name = id === 'gio' ? 'Gio' : 'Alex', other = id === 'gio' ? 'Alex' : 'Gio';
+    const id = S.params.sel, name = NAMES[id], other = IDS.filter((x) => x !== id).map((x) => NAMES[x]).join(' e ');
     return `<div class="screen">
       <button type="button" class="back" id="back">‹ Non sono ${name}</button>
-      <div class="row" style="gap:14px"><span class="avatar ${id === 'alex' ? 'alt' : ''}">${name[0]}</span>
+      <div class="row" style="gap:14px"><span class="avatar ${AV[id]}">${id === 'alessandro' ? 'Al' : name[0]}</span>
         <div><span class="eyebrow">Primo accesso</span><h1 style="font-size:32px">Benvenuto, ${name}</h1></div></div>
       <p class="muted">Due cose e sei dentro. L’email serve solo a recuperare il PIN se te lo scordi, non a mandarti promozioni sulle cartine.</p>
       <div class="field"><label for="mail">La tua email</label><input id="mail" type="email" autocomplete="email" inputmode="email"></div>
       <div class="field"><label for="p1">Scegli un PIN di 4 cifre</label><input id="p1" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password"></div>
       <div class="field"><label for="p2">Ripeti il PIN</label><input id="p2" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password"></div>
-      <p class="small muted">Niente 0000 e niente data di nascita: ${other} la conosce.</p>
+      <p class="small muted">Niente 0000 e niente data di nascita: ${other} la conoscono.</p>
       <div class="err" id="err"></div>
       <button type="button" class="btn" id="create" style="margin-top:auto">Crea il mio account</button>
     </div>`;
@@ -334,23 +344,32 @@ const VIEWS = {
 
   home: () => {
     const d = S.data, today = d.today, month = ym(today);
-    const me = info(S.me), oth = info(otherId());
-    const nl = netLabel(month);
-    const card = (I) => {
+    const me = info(S.me);
+    const { start, end } = period();
+    const pot = potTotal();
+    const card = (id) => {
+      const I = info(id);
       const blocked = I.backlog.length > 0;
-      const sub = !I.claimed ? 'non si è ancora registrato' : blocked ? `bloccata: ${plural(I.backlog.length, 'giorno', 'giorni')} da dichiarare` : I.streak && I.streak === I.record ? 'record personale' : `record: ${plural(I.record, 'giorno', 'giorni')}`;
-      return `<div class="card" style="flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:2px">
-        <span class="small" style="font-weight:600;color:#55655F">Serie ${esc(nameOf(I.id))}</span>
-        <span class="grot" style="font-size:28px;line-height:1.1;color:${I.streak && !blocked ? '#0E7C6B' : '#15211E'}">${plural(I.streak, 'giorno', 'giorni')}</span>
+      const sub = !I.claimed ? 'non iscritto' : today < I.start ? `parte ${ilD(I.start)}` : blocked ? 'bloccata' : I.streak && I.streak === I.record ? 'record' : I.streak ? `dal ${fmtShort(I.streakStart)}` : 'da rifare';
+      return `<div style="flex:1;min-width:0;background:#fff;border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:2px">
+        <span style="font-size:13px;font-weight:600;color:#55655F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nameOf(id))}</span>
+        <span class="grot" style="font-size:22px;line-height:1.1;color:${I.streak && !blocked ? '#0E7C6B' : '#15211E'}">${plural(I.streak, 'giorno', 'giorni')}</span>
         <span class="xs muted">${sub}</span></div>`;
     };
     let action = '';
-    if (me.backlog.length) {
+    if (today < start) {
+      const left = diffDays(start, today);
+      action = `<div class="card" style="display:flex;flex-direction:column;gap:8px;text-align:center">
+        <span class="eyebrow">Si parte tutti insieme</span>
+        <span class="hero-num">${left}</span>
+        <span class="grot" style="font-size:20px">${left === 1 ? 'giorno' : 'giorni'} al via (${fmtShort(start)})</span>
+        <p class="small muted">Dal ${fmtShort(start)} al ${fmtShort(end)} ogni sizza vale 1 € e ogni canna 3 €, tutto nel montepremi. Alla fine si va a cena, o a birre, coi soldi di chi ha ceduto. Fino ad allora fuma pure: è l’ultima festa.</p></div>`;
+    } else if (me.backlog.length) {
       const first = me.backlog[0];
       const total = me.backlog.length;
       action = `<div class="card" style="display:flex;flex-direction:column;gap:12px">
         <div><span class="eyebrow">Alto là</span>
-        <p style="margin-top:4px">Non dichiari da ${plural(total, 'giorno', 'giorni')} e la tua serie è ferma. Prima di oggi racconta com’è andata, un giorno alla volta, in ordine. Il tempo non si ferma, il conto nemmeno.</p></div>
+        <p style="margin-top:4px">Non dichiari da ${plural(total, 'giorno', 'giorni')} e la tua serie è ferma. Prima di oggi racconta com’è andata, un giorno alla volta, in ordine. Il tempo non si ferma, il montepremi nemmeno.</p></div>
         <div class="pend-row now"><span class="num">${dayNum(first)}</span><div style="flex:1"><b>${fmtLong(first)}</b><div class="xs muted">Da dichiarare adesso</div></div></div>
         ${total > 1 ? `<p class="xs muted">Dopo: ${me.backlog.slice(1, 4).map(fmtShort).join(', ')}${total > 4 ? '…' : ''}, poi oggi.</p>` : '<p class="xs muted">Poi tocca a oggi.</p>'}
         <span style="font-weight:700;text-align:center">Il ${fmtShort(first)} hai fumato?</span>
@@ -363,17 +382,18 @@ const VIEWS = {
         <button type="button" class="btn red" id="b-smoke" data-day="${today}"><span class="row" style="gap:4px">${iCig()}${iLeaf('#fff')}</span><span class="two">Sono una MERDA!<br>CONFESSO</span></button>`;
     } else {
       const e = me.m[today];
-      action = `<div class="card today-done">${swatch(e, 44, 24)}<div style="flex:1"><div class="small muted">Oggi hai dichiarato</div><b>${what(e)}${e && (e.c || e.j) ? ` · ${euro(cost(e))} a ${esc(nameOf(otherId()))}` : ''}</b></div></div>
+      action = `<div class="card today-done">${swatch(e, 44, 24)}<div style="flex:1"><div class="small muted">Oggi hai dichiarato</div><b>${what(e)}${e && (e.c || e.j) ? ` · ${euro(cost(e))} nel montepremi` : ''}</b></div></div>
         ${!e.c && !e.j ? `<button type="button" class="btn dark" id="b-summary">Vedi i tuoi progressi</button>` : ''}
         <button type="button" class="btn ghost" id="b-fix">Ti sei sbagliato? Correggi oggi</button>`;
     }
-    const wait = !oth.claimed ? `<div class="note">${esc(nameOf(otherId()))} non si è ancora registrato. Mandagli il link di questa pagina: al primo accesso tocca il suo nome.</div>` : '';
+    const missing = IDS.filter((id) => !player(id)?.claimed).map(nameOf);
+    const wait = missing.length ? `<div class="note">${missing.join(' e ')} ${missing.length > 1 ? 'non si sono' : 'non si è'} ancora ${missing.length > 1 ? 'iscritti' : 'iscritto'}. Mandate il link di questa pagina: al primo accesso si tocca il proprio nome.</div>` : '';
     return `<div class="screen with-nav">
       <div class="row between"><div><div class="small muted">${fmtLong(today)}</div><h1>Ciao ${esc(nameOf(S.me))}</h1></div>
-        <button type="button" class="chip ${nl.cls}" data-go="conti">${nl.text}</button></div>
+        <button type="button" class="chip" data-go="conti">Montepremi ${euro(pot)}</button></div>
       <div class="ring-wrap">${ring(month)}</div>
       ${legend()}
-      <div class="row" style="align-items:stretch">${card(info('gio'))}${card(info('alex'))}</div>
+      <div class="row" style="align-items:stretch;gap:8px">${IDS.map(card).join('')}</div>
       ${wait}
       ${action}
       <button type="button" class="btn ghost" id="logout" style="font-size:13px;min-height:36px">Esci da questo telefono</button>
@@ -393,12 +413,12 @@ const VIEWS = {
         <span class="row" style="gap:6px;font-size:14px;font-weight:700;color:#0E7C6B">${svg(P_CHECK, '#0E7C6B', 18, 2.4)}CHECK-IN FATTO</span>
         <span class="hero-num">${n}</span>
         <span class="grot" style="font-size:22px">${n === 1 ? 'giorno pulito' : 'giorni puliti di fila'}</span>
-        <p class="muted" style="font-size:15px">${n > 1 ? `Pulito dal ${fmtShort(me.streakStart)}. ` : ''}Un euro in meno per le vacanze di ${esc(nameOf(otherId()))}.</p>
+        <p class="muted" style="font-size:15px">${n > 1 ? `Pulito dal ${fmtShort(me.streakStart)}. ` : ''}Un euro in meno nel montepremi: la cena la pagano gli altri.</p>
       </div>
       <div class="grid3">
         <div class="stat"><div class="v">${ms.clean}</div><div class="l">puliti a ${monthName(month)}</div></div>
         <div class="stat"><div class="v">${me.record}</div><div class="l">record${me.record === n ? ' (è questo)' : ''}</div></div>
-        <div class="stat"><div class="v">${euro(ms.cost)}</div><div class="l">persi a ${monthName(month)}</div></div>
+        <div class="stat"><div class="v">${euro(potStats(S.me).cost)}</div><div class="l">messi nel montepremi</div></div>
       </div>
       ${phaseCard(`<span class="badge nic">${iCig('#A8331C', 13, 2.2)}Nicotina</span>`, nic)}
       ${phaseCard(`<span class="badge thc">${iLeaf('#8A5A00', 13, 2.2)}Cannabis</span>`, thc)}
@@ -420,16 +440,16 @@ const VIEWS = {
       <button type="button" data-step="${k}" data-d="-1" aria-label="Togli una">−</button><span class="n">${n}</span><button type="button" data-step="${k}" data-d="1" aria-label="Aggiungi una">+</button></div>`;
     return `<div class="screen">
       <button type="button" class="back" id="back">‹ Indietro</button>
-      <div><h1 style="font-size:40px">Confessa.</h1><p class="muted">Nessuno ti giudica. ${esc(nameOf(otherId()))} sì, ma con affetto e calcolatrice.</p></div>
+      <div><h1 style="font-size:40px">Confessa.</h1><p class="muted">Nessuno ti giudica. ${esc(othersNames())} sì, ma con affetto e calcolatrice.</p></div>
       <div class="small"><span class="muted">Giorno:</span> <b>${isToday ? 'oggi, ' : ''}${fmtLong(day).toLowerCase()}</b></div>
       ${step('c', 'Sizze', '1 € l’una', iCig('#fff'), '#D9482B', c)}
       ${step('j', 'Canne', '3 € l’una', iLeaf('#3A2500'), '#E9A23B', j)}
       <div class="card" style="background:#FBE6E1;display:flex;flex-direction:column;gap:6px">
-        <div class="row between"><b>Serie: ${before} → ${tot ? after.streak : before}</b><b style="color:#A8331C">${euro(tot)} a ${esc(nameOf(otherId()))}</b></div>
+        <div class="row between"><b>Serie: ${before} → ${tot ? after.streak : before}</b><b style="color:#A8331C">+${euro(tot)} al montepremi</b></div>
         <p class="small">${tot ? esc(S.params.zero) : 'Segna almeno una sizza o una canna. Se eri pulito, torna indietro.'}</p>
       </div>
       ${tot ? `<div class="card" style="display:flex;flex-direction:column;gap:6px"><b>Domani è di nuovo giorno 1</b><p class="small muted">${esc(fill(S.params.motiv.replaceAll('{n}', String(before || 'tuoi'))))}</p></div>` : ''}
-      ${isEdit ? `<div class="note">Stai correggendo un giorno già dichiarato: ${esc(nameOf(otherId()))} vedrà un avviso con la modifica.</div>` : ''}
+      ${isEdit ? `<div class="note">Stai correggendo un giorno già dichiarato: ${esc(othersNames())} vedranno un avviso con la modifica.</div>` : ''}
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
         <button type="button" class="btn red" id="confirm" ${tot ? '' : 'disabled'}>Confermo, ho fumato</button>
         <button type="button" class="btn ghost" id="cancel">Annulla, mi sono confuso</button>
@@ -472,8 +492,7 @@ const VIEWS = {
         <h1 style="font-size:22px">${fmtMonth(month)}</h1>
         <button type="button" class="chip even" id="next" aria-label="Mese successivo" style="width:44px;justify-content:center;padding:0" ${month >= ym(today) ? 'disabled' : ''}>›</button>
       </div>
-      ${section(S.me)}
-      ${section(otherId())}
+      ${[S.me, ...others()].map(section).join('')}
       ${legend()}
       <p class="xs muted" style="text-align:center">Tocca un tuo giorno per correggerlo.</p>
     </div>${nav('calendar')}`;
@@ -486,9 +505,9 @@ const VIEWS = {
     return `<div class="screen">
       <button type="button" class="back" data-go="calendar">‹ Calendario</button>
       <div><span class="eyebrow">${esc(nameOf(S.me))} · ${dow(day)}</span><h1 style="font-size:36px">${fmtShort(day)}</h1></div>
-      <div class="card today-done">${swatch(e, 44, 24)}<div style="flex:1"><div class="small muted">${e ? 'Hai dichiarato' : 'Ancora da dichiarare'}</div><b>${what(e)}${e && (e.c || e.j) ? ` · ${euro(cost(e))} a ${esc(nameOf(otherId()))}` : ''}</b></div></div>
+      <div class="card today-done">${swatch(e, 44, 24)}<div style="flex:1"><div class="small muted">${e ? 'Hai dichiarato' : 'Ancora da dichiarare'}</div><b>${what(e)}${e && (e.c || e.j) ? ` · ${euro(cost(e))} nel montepremi` : ''}</b></div></div>
       ${e ? `<p class="muted">Ti sei sbagliato? Ridichiara il giorno da capo. Serie e conti si ricalcolano da soli.</p>
-      <div class="note">${esc(nameOf(otherId()))} vedrà un avviso con la modifica la prossima volta che apre l’app. Capita di premere il tasto sbagliato: meglio dirlo che pagare per una canna mai fumata.</div>` : ''}
+      <div class="note">${esc(othersNames())} vedranno un avviso con la modifica la prossima volta che aprono l’app. Capita di premere il tasto sbagliato: meglio dirlo che pagare per una canna mai fumata.</div>` : ''}
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
         <span style="font-weight:700;text-align:center">Il ${fmtShort(day)} hai fumato?</span>
         <button type="button" class="btn" id="b-clean">${iLung()}<span>Sono PULITO</span></button>
@@ -498,35 +517,35 @@ const VIEWS = {
   },
 
   conti: () => {
-    const month = S.contiMonth, today = S.data.today, cur = ym(today);
-    const me = S.me, ot = otherId();
-    const a = monthStats(me, month), b = monthStats(ot, month);
-    const nl = netLabel(month);
-    const paid = S.data.payments.find((p) => p.m === month);
-    const lastDay = `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
-    let sub;
-    if (nl.n === 0) sub = 'Nessun debito: o siete due santi, o due ricaduti pari.';
-    else if (month === cur) { const left = diffDays(lastDay, today); sub = `Si paga il ${fmtShort(lastDay)}, ${left === 0 ? 'oggi' : `tra ${plural(left, 'giorno', 'giorni')}`}. ${nl.n > 0 ? 'Inizia a risparmiare.' : `${esc(nameOf(ot))}, inizia a risparmiare.`}`; }
-    else if (paid) sub = `Pagato, segnato da ${esc(nameOf(paid.by))} il ${fmtShort(paid.at.slice(0, 10))}.`;
-    else sub = 'Mese chiuso: si salda.';
-    const moves = S.data.days.filter((x) => ym(x.d) === month && (x.c || x.j)).sort((x, y) => (x.d < y.d ? 1 : -1));
-    const minMonth = ym([player('gio')?.start, player('alex')?.start].filter(Boolean).sort()[0] || today);
-    const tile = (id, s) => `<div class="card" style="flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:2px"><span class="small" style="font-weight:600;color:#55655F">${esc(nameOf(id))} ha fumato</span><span class="grot" style="font-size:26px">${euro(s.cost)}</span><span class="xs muted">${plural(s.c, 'sizza', 'sizze')}, ${plural(s.j, 'canna', 'canne')}</span></div>`;
+    const today = S.data.today, { start, end } = period();
+    const dinner = addDays(end, 1);
+    const pot = potTotal();
+    const totalDays = diffDays(end, start) + 1;
+    const dayN = Math.max(0, Math.min(totalDays, diffDays(today, start) + 1));
+    const rows = IDS.map((id) => ({ id, ...potStats(id) })).sort((a, b) => b.cost - a.cost || a.clean - b.clean);
+    const max = Math.max(1, ...rows.map((r) => r.cost));
+    let head, sub;
+    if (today < start) { head = `Si parte ${ilD(start)}`; sub = `Mancano ${plural(diffDays(start, today), 'giorno', 'giorni')}. Cena o birre ${ilD(dinner)}.`; }
+    else if (today <= end) { head = `Dal${ilD(start).startsWith('l’') ? 'l’' + fmtShort(start) : ' ' + fmtShort(start)} a oggi`; const left = diffDays(dinner, today); sub = `Cena o birre ${ilD(dinner)}, tra ${plural(left, 'giorno', 'giorni')}.`; }
+    else { head = `${fmtShort(start)} → ${fmtShort(end)}`; sub = 'Raccolta chiusa. Prenotate il tavolo: paga il montepremi.'; }
+    const moves = S.data.days.filter((x) => x.d >= start && x.d <= end && (x.c || x.j)).sort((x, y) => (x.d < y.d ? 1 : x.d > y.d ? -1 : 0)).slice(0, 30);
     return `<div class="screen with-nav">
-      <div class="row between">
-        <button type="button" class="chip even" id="prev" aria-label="Mese precedente" style="width:44px;justify-content:center;padding:0" ${month <= minMonth ? 'disabled' : ''}>‹</button>
-        <h1 style="font-size:22px">I conti di ${monthName(month)}</h1>
-        <button type="button" class="chip even" id="next" aria-label="Mese successivo" style="width:44px;justify-content:center;padding:0" ${month >= cur ? 'disabled' : ''}>›</button>
-      </div>
-      <div style="background:${nl.n > 0 ? '#C23B1F' : '#0E7C6B'};color:#fff;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:4px">
-        <span class="small" style="font-weight:600">Saldo netto di ${monthName(month)}</span>
-        <span class="grot" style="font-size:36px;line-height:1.1">${nl.text}</span>
-        <span class="small">${sub}</span></div>
-      <div class="row" style="align-items:stretch">${tile(me, a)}${tile(ot, b)}</div>
-      <section class="card" style="padding:12px 16px 4px"><h2 style="margin-bottom:4px">Movimenti</h2>
-        ${moves.length ? moves.map((x) => `<div class="mv"><span class="d">${dayNum(x.d)} ${monthName(x.d).slice(0, 3)}</span>${swatch({ c: x.c, j: x.j })}<span style="flex:1;font-size:15px"><b>${esc(nameOf(x.p))}</b> · ${what({ c: x.c, j: x.j })}</span><span style="font-weight:700;color:${x.j && !x.c ? '#8A5A00' : '#B8391F'}">${euro(cost({ c: x.c, j: x.j }))}</span></div>`).join('') : '<p class="small muted" style="padding:10px 0 14px">Nessuna ricaduta. Per ora.</p>'}
+      <h1>Montepremi</h1>
+      <div style="background:#0E7C6B;color:#fff;border-radius:22px;padding:18px 20px;display:flex;flex-direction:column;gap:6px">
+        <span class="small" style="font-weight:600">${head}</span>
+        <span class="grot" style="font-size:44px;line-height:1">${euro(pot)}</span>
+        <span class="small">${sub}</span>
+        <div style="height:8px;border-radius:4px;background:rgba(255,255,255,.3);margin-top:4px"><div style="width:${(dayN / totalDays) * 100}%;height:8px;border-radius:4px;background:#fff"></div></div>
+        <span class="xs">${today < start ? `${totalDays} giorni di sfida` : `Giorno ${dayN} di ${totalDays}`}</span></div>
+      <section class="card" style="padding:10px 16px 6px"><h2 style="margin-bottom:2px">Chi sta pagando la cena</h2>
+        ${rows.map((r, i) => `<div style="display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid #E6EBE9">
+          <div class="row" style="gap:8px"><b style="font-size:15px">${esc(nameOf(r.id))}</b>${i === 0 && r.cost > 0 ? '<span style="background:#FBE6E1;color:#A8331C;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">re della vergogna</span>' : ''}${r.cost === 0 && today >= start ? '<span style="background:#E3F1EE;color:#0E7C6B;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">ancora immacolato</span>' : ''}<span class="grot" style="margin-left:auto;font-size:17px">${euro(r.cost)}</span></div>
+          <div style="height:8px;border-radius:4px;background:#E9EEEC"><div style="width:${(r.cost / max) * 100}%;height:8px;border-radius:4px;background:#D9482B"></div></div>
+          <span class="xs muted">${plural(r.c, 'sizza', 'sizze')}, ${plural(r.j, 'canna', 'canne')}</span></div>`).join('')}
       </section>
-      ${paid ? '' : `<button type="button" class="btn outline" id="paid" ${month < cur && nl.n !== 0 ? '' : 'disabled'}>Segna come pagato${month >= cur ? ` (dal ${fmtShort(lastDay)})` : ''}</button>`}
+      <section class="card" style="padding:12px 16px 4px"><h2 style="margin-bottom:4px">Ultimi versamenti</h2>
+        ${moves.length ? moves.map((x) => `<div class="mv"><span class="d">${dayNum(x.d)} ${monthName(x.d).slice(0, 3)}</span>${swatch({ c: x.c, j: x.j })}<span style="flex:1;font-size:15px"><b>${esc(nameOf(x.p))}</b> · ${what({ c: x.c, j: x.j })}</span><span style="font-weight:700;color:${x.j && !x.c ? '#8A5A00' : '#B8391F'}">${euro(cost({ c: x.c, j: x.j }))}</span></div>`).join('') : '<p class="small muted" style="padding:10px 0 14px">Ancora nessun versamento. Il montepremi piange.</p>'}
+      </section>
     </div>${nav('conti')}`;
   },
 };
@@ -536,37 +555,33 @@ function renderSheet() {
   const show = S.data && S.data.edits && S.data.edits.length && S.token && ['home', 'calendar', 'conti'].includes(S.view) && !S.sheetOpen;
   if (!show) { if (!S.sheetOpen) $sheet.innerHTML = ''; return; }
   S.sheetOpen = true;
-  const ot = otherId();
-  const edits = S.data.edits.slice();
-  // valori originali: per ogni giorno, il "vecchio" della modifica più vecchia non vista
-  const orig = {};
-  for (const e of edits.slice().reverse()) if (!(e.d in orig)) orig[e.d] = { c: e.oc, j: e.oj };
-  const byDay = {};
-  for (const e of edits) if (!byDay[e.d]) byDay[e.d] = { d: e.d, old: orig[e.d], now: { c: e.nc, j: e.nj } };
-  const list = Object.values(byDay).sort((a, b) => (a.d < b.d ? 1 : -1));
-  const before = info(ot, orig), now = info(ot);
+  // per ogni persona e giorno: valore prima della prima modifica non vista e valore attuale
+  const byKey = {};
+  for (const e of S.data.edits.slice().reverse()) {
+    const k = e.p + '|' + e.d;
+    if (!byKey[k]) byKey[k] = { p: e.p, d: e.d, old: { c: e.oc, j: e.oj } };
+    byKey[k].now = { c: e.nc, j: e.nj };
+  }
+  const list = Object.values(byKey).sort((a, b) => (a.d < b.d ? 1 : -1));
+  const who = [...new Set(list.map((x) => x.p))];
   const delta = list.reduce((s, x) => s + cost(x.now) - cost(x.old), 0);
-  const month = ym(S.data.today);
-  const monthOrig = {}; for (const [d, v] of Object.entries(orig)) if (ym(d) === month) monthOrig[d] = v;
-  const m0 = (() => { const m = dmap(ot, monthOrig); let c = 0; for (const [d, e] of Object.entries(m)) if (ym(d) === month) c += cost(e); return c; })();
-  const mine = monthStats(S.me, month).cost;
-  const fmtNet = (otherCost) => { const n = otherCost - mine; return n > 0 ? `ti deve ${euro(n)}` : n < 0 ? `gli devi ${euro(-n)}` : 'pari'; };
+  const title = who.length === 1 ? `${esc(nameOf(who[0]))} ha corretto ${plural(list.length, 'giorno', 'giorni')}` : `${plural(list.length, 'giorno corretto', 'giorni corretti')}`;
   $sheet.innerHTML = `<div class="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t">
     <span class="grip"></span>
-    <div class="row" style="gap:12px"><span class="avatar sm ${ot === 'alex' ? 'alt' : ''}">${esc(nameOf(ot)[0])}</span>
-      <div><span class="eyebrow">Mentre non c’eri</span><h1 id="sh-t" style="font-size:24px">${esc(nameOf(ot))} ha corretto ${plural(list.length, 'giorno', 'giorni')}</h1></div></div>
-    <p class="muted" style="font-size:15px">Dice che ha premuto il tasto sbagliato. Ci fidiamo, ma i numeri cambiano lo stesso.</p>
+    <div class="row" style="gap:12px">${who.length === 1 ? `<span class="avatar sm ${AV[who[0]]}">${esc(nameOf(who[0])[0])}</span>` : ''}
+      <div><span class="eyebrow">Mentre non c’eri</span><h1 id="sh-t" style="font-size:24px">${title}</h1></div></div>
+    <p class="muted" style="font-size:15px">Dice${who.length > 1 ? 'no' : ''} di aver premuto il tasto sbagliato. Ci fidiamo, ma i numeri cambiano lo stesso.</p>
     <section class="card" style="padding:4px 16px">${list.map((x) => {
       const dd = cost(x.now) - cost(x.old);
+      const st = info(x.p);
       return `<div style="display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid #E6EBE9">
-        <div class="row between"><b>${fmtLong(x.d)}</b><b style="color:${dd < 0 ? '#0E7C6B' : '#A8331C'}">${dd > 0 ? '+' : dd < 0 ? '−' : ''}${euro(Math.abs(dd))}</b></div>
+        <div class="row between"><b>${who.length > 1 ? esc(nameOf(x.p)) + ' · ' : ''}${fmtLong(x.d)}</b><b style="color:${dd < 0 ? '#A8331C' : '#0E7C6B'}">${dd > 0 ? '+' : dd < 0 ? '−' : ''}${euro(Math.abs(dd))}</b></div>
         <div class="row small" style="gap:8px">${swatch(x.old, 30, 18)}<span class="strike">${what(x.old)}</span><span class="muted">→</span>${swatch(x.now, 30, 18)}<b>${what(x.now)}</b></div></div>`;
     }).join('')}</section>
     <div class="grid2">
-      <div class="card" style="padding:10px 12px"><div class="xs muted">Serie di ${esc(nameOf(ot))}</div><div class="grot" style="font-size:20px">${before.streak} → ${plural(now.streak, 'giorno', 'giorni')}</div></div>
-      <div class="card" style="padding:10px 12px"><div class="xs muted">Saldo di ${monthName(month)}: ${esc(nameOf(ot))}…</div><div class="grot" style="font-size:18px">${fmtNet(m0)} → ${fmtNet(monthStats(ot, month).cost)}</div></div>
+      <div class="card" style="padding:10px 12px"><div class="xs muted">Montepremi</div><div class="grot" style="font-size:20px">${euro(potTotal() - delta)} → ${euro(potTotal())}</div></div>
+      <div class="card" style="padding:10px 12px"><div class="xs muted">Serie ${who.length === 1 ? 'di ' + esc(nameOf(who[0])) : 'adesso'}</div><div class="grot" style="font-size:18px">${who.map((id) => `${who.length > 1 ? esc(SHORT[id]) + ' ' : ''}${plural(info(id).streak, 'giorno', 'giorni')}`).join(' · ')}</div></div>
     </div>
-    ${delta && Object.keys(orig).some((d) => ym(d) !== month) ? `<p class="xs muted">Alcune modifiche toccano mesi passati: guarda i conti di quei mesi.</p>` : ''}
     <button type="button" class="btn" id="sh-ok">Ok, visto</button>
     <button type="button" class="btn ghost" id="sh-cal">Vedi nel calendario</button>
   </div></div>`;
@@ -577,7 +592,7 @@ function renderSheet() {
   };
   document.getElementById('sh-ok').addEventListener('click', () => close());
   document.getElementById('sh-cal').addEventListener('click', () => {
-    const ds = Object.keys(orig).sort(); if (ds.length) S.calMonth = ym(ds[ds.length - 1]);
+    if (list.length) S.calMonth = ym(list[0].d);
     close('calendar');
   });
 }
@@ -698,15 +713,6 @@ const HANDLERS = {
     const c = document.getElementById('b-clean');
     c.addEventListener('click', () => act(() => declareClean(S.params.day, 'day'), c));
     document.getElementById('b-smoke').addEventListener('click', () => openConfess(S.params.day, 'day'));
-  },
-  conti() {
-    document.getElementById('prev').addEventListener('click', () => { S.contiMonth = addMonths(S.contiMonth, -1); render(); });
-    document.getElementById('next').addEventListener('click', () => { S.contiMonth = addMonths(S.contiMonth, 1); render(); });
-    const p = document.getElementById('paid');
-    if (p) p.addEventListener('click', () => act(async () => {
-      setData(await rpc('mark_paid', { p_token: S.token, p_month: S.contiMonth }));
-      toast('Segnato come pagato'); render();
-    }, p));
   },
 };
 
